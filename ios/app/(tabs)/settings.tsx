@@ -117,7 +117,7 @@ export default function SettingsScreen() {
             <Text style={[styles.rowValue, { color: Colors.textSecondary }]}>{APP_VERSION}</Text>
           </Row>
           <Row label="作者" isDark={darkMode} borderColor="transparent">
-            <Text style={[styles.rowValue, { color: Colors.textSecondary }]}>ZhengTune Studio</Text>
+            <Text style={[styles.rowValue, { color: Colors.textSecondary }]}>Chiou Wei Chung</Text>
           </Row>
         </View>
 

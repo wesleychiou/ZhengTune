@@ -5,7 +5,6 @@ import {
   StyleSheet,
   TouchableOpacity,
   SafeAreaView,
-  Dimensions,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { Colors } from '@/constants/colors';
@@ -14,39 +13,31 @@ import { AudioEngine, TunerUpdate } from '@/services/audioEngine';
 import { NeedleMeter } from '@/components/NeedleMeter';
 import { StringSelector } from '@/components/StringSelector';
 import { InkRipple } from '@/components/InkRipple';
+import { TuningPicker } from '@/components/TuningPicker';
 
-const IN_TUNE_THRESHOLD = 5; // ±5 cents 算準確
+const IN_TUNE_THRESHOLD = 5;
 
 function getCentsColor(cents: number | null): string {
   if (cents === null) return Colors.textSecondary;
-  const abs = Math.abs(cents);
-  if (abs <= IN_TUNE_THRESHOLD) return Colors.jade;
-  if (cents < 0) return Colors.amber;
-  return Colors.cinnabar;
+  if (Math.abs(cents) <= IN_TUNE_THRESHOLD) return Colors.jade;
+  return cents < 0 ? Colors.amber : Colors.cinnabar;
 }
 
 function getCentsLabel(cents: number | null): string {
   if (cents === null) return '—';
-  const abs = Math.abs(cents);
-  if (abs <= IN_TUNE_THRESHOLD) return '準確';
-  if (cents < 0) return `偏低 ${Math.abs(cents).toFixed(1)}¢`;
-  return `偏高 ${cents.toFixed(1)}¢`;
+  if (Math.abs(cents) <= IN_TUNE_THRESHOLD) return '準確';
+  return cents < 0 ? `偏低 ${Math.abs(cents).toFixed(1)}¢` : `偏高 ${cents.toFixed(1)}¢`;
 }
 
 export default function TunerScreen() {
   const {
-    currentTuning,
-    selectedString,
-    setSelectedString,
-    mode,
-    setMode,
-    harmonicMode,
-    setHarmonicMode,
-    a4Frequency,
-    hapticEnabled,
-    darkMode,
-    getTargetFrequencies,
-    getNoteNames,
+    currentTuning, setTuning,
+    selectedString, setSelectedString,
+    mode, setMode,
+    harmonicMode, setHarmonicMode,
+    a4Frequency, setA4Frequency,
+    hapticEnabled, darkMode,
+    getTargetFrequencies, getNoteNames,
   } = useTunerStore();
 
   const [isListening, setIsListening] = useState(false);
@@ -62,21 +53,16 @@ export default function TunerScreen() {
 
   const cents = update?.cents ?? null;
   const needleColor = getCentsColor(cents);
-
-  // 決定顯示的弦資訊
-  const displayIndex = update?.stringIndex ?? (selectedString >= 0 ? selectedString : 0);
+  const displayIndex = update?.stringIndex ?? Math.max(0, selectedString);
   const displayString = currentTuning.strings[displayIndex];
 
   useEffect(() => {
     engineRef.current = new AudioEngine((u) => {
-      // 手動鎖定模式：只顯示選定弦
       if (selectedString >= 0 && u && u.stringIndex !== selectedString) {
         setUpdate(null);
         return;
       }
       setUpdate(u);
-
-      // 音準對齊回饋
       if (u && Math.abs(u.cents) <= IN_TUNE_THRESHOLD) {
         inTuneCountRef.current++;
         if (inTuneCountRef.current === 3) {
@@ -90,16 +76,11 @@ export default function TunerScreen() {
         inTuneCountRef.current = 0;
       }
     });
-
-    return () => {
-      engineRef.current?.stop();
-    };
+    return () => { engineRef.current?.stop(); };
   }, []);
 
   useEffect(() => {
-    if (engineRef.current) {
-      engineRef.current.setTargets(getTargetFrequencies(), getNoteNames());
-    }
+    engineRef.current?.setTargets(getTargetFrequencies(), getNoteNames());
   }, [currentTuning, a4Frequency]);
 
   const toggleListening = useCallback(async () => {
@@ -114,19 +95,44 @@ export default function TunerScreen() {
     }
   }, [isListening]);
 
+  const adjustA4 = (delta: number) => {
+    setA4Frequency(Math.max(415, Math.min(466, a4Frequency + delta)));
+  };
+
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: bg }]}>
       {/* Header */}
       <View style={styles.header}>
         <Text style={[styles.title, { color: textColor }]}>正音琴調</Text>
-        <View style={styles.headerRight}>
-          <Text style={[styles.tuningBadge, { color: Colors.jade, borderColor: Colors.jade }]}>
-            {currentTuning.nameZh}
-          </Text>
-          <Text style={[styles.a4Badge, { color: Colors.textSecondary }]}>
-            A4={a4Frequency}
-          </Text>
-        </View>
+        <TuningPicker
+          currentTuning={currentTuning}
+          onSelect={setTuning}
+          isDark={darkMode}
+        />
+      </View>
+
+      {/* A4 基準頻率調整 */}
+      <View style={[styles.a4Row, { backgroundColor: surfaceColor, borderColor }]}>
+        <Text style={[styles.a4Label, { color: Colors.textSecondary }]}>基準音 A4</Text>
+        <TouchableOpacity style={styles.a4Btn} onPress={() => adjustA4(-1)}>
+          <Text style={[styles.a4BtnText, { color: textColor }]}>－</Text>
+        </TouchableOpacity>
+        <Text style={[styles.a4Value, { color: Colors.jade }]}>{a4Frequency} Hz</Text>
+        <TouchableOpacity style={styles.a4Btn} onPress={() => adjustA4(+1)}>
+          <Text style={[styles.a4BtnText, { color: textColor }]}>＋</Text>
+        </TouchableOpacity>
+        {/* 快速預設 */}
+        {[432, 440, 442].map((f) => (
+          <TouchableOpacity
+            key={f}
+            style={[styles.a4Preset, a4Frequency === f && { backgroundColor: Colors.jade }]}
+            onPress={() => setA4Frequency(f)}
+          >
+            <Text style={[styles.a4PresetText, { color: a4Frequency === f ? '#fff' : Colors.textSecondary }]}>
+              {f}
+            </Text>
+          </TouchableOpacity>
+        ))}
       </View>
 
       {/* 模式切換 */}
@@ -146,12 +152,9 @@ export default function TunerScreen() {
 
       {/* 主儀表板 */}
       <View style={styles.dashboard}>
-        {/* 水墨漣漪 */}
         <View style={styles.rippleContainer}>
           <InkRipple trigger={inTuneRipple} size={220} />
         </View>
-
-        {/* 弦號 + 音名 */}
         <Text style={[styles.stringName, { color: needleColor }]}>
           {isListening && update ? displayString?.nameZh : '—'}
         </Text>
@@ -161,15 +164,7 @@ export default function TunerScreen() {
         <Text style={[styles.frequency, { color: Colors.textSecondary }]}>
           {isListening && update ? `${update.frequency.toFixed(1)} Hz` : ''}
         </Text>
-
-        {/* 指針 */}
-        <NeedleMeter
-          cents={isListening ? cents : null}
-          color={needleColor}
-          isDark={darkMode}
-        />
-
-        {/* Cents 標籤 */}
+        <NeedleMeter cents={isListening ? cents : null} color={needleColor} isDark={darkMode} />
         <Text style={[styles.centsLabel, { color: needleColor }]}>
           {isListening ? getCentsLabel(cents) : '按下開始調音'}
         </Text>
@@ -186,28 +181,21 @@ export default function TunerScreen() {
 
       {/* 泛音模式 */}
       <View style={[styles.harmonicRow, { borderTopColor: borderColor }]}>
-        <Text style={[styles.harmonicLabel, { color: Colors.textSecondary }]}>泛音模式</Text>
+        <Text style={[styles.harmonicLabel, { color: Colors.textSecondary }]}>泛音</Text>
         {([false, 7, 9, 10] as const).map((hui) => (
           <TouchableOpacity
             key={String(hui)}
-            style={[
-              styles.huiBtn,
-              { borderColor },
-              harmonicMode === hui && { backgroundColor: Colors.jade, borderColor: Colors.jade },
-            ]}
+            style={[styles.huiBtn, { borderColor }, harmonicMode === hui && { backgroundColor: Colors.jade, borderColor: Colors.jade }]}
             onPress={() => setHarmonicMode(hui)}
           >
-            <Text style={[
-              styles.huiBtnText,
-              { color: harmonicMode === hui ? '#fff' : Colors.textSecondary },
-            ]}>
+            <Text style={[styles.huiBtnText, { color: harmonicMode === hui ? '#fff' : Colors.textSecondary }]}>
               {hui === false ? '散音' : `${hui}徽`}
             </Text>
           </TouchableOpacity>
         ))}
       </View>
 
-      {/* 開始 / 停止按鈕 */}
+      {/* 開始/停止 */}
       <TouchableOpacity
         style={[styles.startBtn, { backgroundColor: isListening ? Colors.cinnabar : Colors.jade }]}
         onPress={toggleListening}
@@ -230,71 +218,59 @@ const styles = StyleSheet.create({
     paddingBottom: 8,
   },
   title: { fontSize: 20, fontWeight: '700', letterSpacing: 1 },
-  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  tuningBadge: {
-    fontSize: 13,
-    fontWeight: '600',
+
+  a4Row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: 16,
+    borderRadius: 10,
     borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    gap: 6,
+    marginBottom: 8,
   },
-  a4Badge: { fontSize: 12 },
+  a4Label: { fontSize: 11, flex: 1 },
+  a4Btn: { paddingHorizontal: 8, paddingVertical: 2 },
+  a4BtnText: { fontSize: 18, lineHeight: 22 },
+  a4Value: { fontSize: 14, fontWeight: '700', minWidth: 64, textAlign: 'center' },
+  a4Preset: {
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  a4PresetText: { fontSize: 11 },
 
   modePicker: {
     flexDirection: 'row',
-    marginHorizontal: 20,
+    marginHorizontal: 16,
     borderRadius: 10,
     borderWidth: 1,
     overflow: 'hidden',
-    marginBottom: 12,
+    marginBottom: 8,
   },
-  modeBtn: {
-    flex: 1,
-    paddingVertical: 8,
-    alignItems: 'center',
-  },
+  modeBtn: { flex: 1, paddingVertical: 7, alignItems: 'center' },
   modeBtnText: { fontSize: 13, fontWeight: '500' },
 
-  dashboard: {
-    alignItems: 'center',
-    paddingVertical: 8,
-    flex: 1,
-  },
-  rippleContainer: {
-    position: 'absolute',
-    top: '15%',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stringName: { fontSize: 18, fontWeight: '600', letterSpacing: 2, marginBottom: 2 },
-  noteName: { fontSize: 52, fontWeight: '300', letterSpacing: 4, lineHeight: 60 },
-  frequency: { fontSize: 13, marginBottom: 8 },
-  centsLabel: { fontSize: 15, fontWeight: '500', marginTop: 8 },
+  dashboard: { alignItems: 'center', flex: 1 },
+  rippleContainer: { position: 'absolute', top: '12%', alignItems: 'center', justifyContent: 'center' },
+  stringName: { fontSize: 16, fontWeight: '600', letterSpacing: 2, marginBottom: 2 },
+  noteName: { fontSize: 48, fontWeight: '300', letterSpacing: 4, lineHeight: 56 },
+  frequency: { fontSize: 12, marginBottom: 4 },
+  centsLabel: { fontSize: 15, fontWeight: '500', marginTop: 6 },
 
   harmonicRow: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingVertical: 8,
     gap: 8,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
-  harmonicLabel: { fontSize: 12, marginRight: 4 },
-  huiBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
-    borderWidth: 1,
-  },
+  harmonicLabel: { fontSize: 12 },
+  huiBtn: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8, borderWidth: 1 },
   huiBtnText: { fontSize: 12, fontWeight: '500' },
 
-  startBtn: {
-    marginHorizontal: 20,
-    marginBottom: 12,
-    paddingVertical: 16,
-    borderRadius: 14,
-    alignItems: 'center',
-  },
+  startBtn: { marginHorizontal: 16, marginBottom: 12, paddingVertical: 15, borderRadius: 14, alignItems: 'center' },
   startBtnText: { color: '#fff', fontSize: 17, fontWeight: '700', letterSpacing: 1 },
 });

@@ -6,27 +6,31 @@ import {
   TouchableOpacity,
   SafeAreaView,
 } from 'react-native';
-import { Audio } from 'expo-av';
-import * as Haptics from 'expo-haptics';
 import { Colors } from '@/constants/colors';
 import { useTunerStore } from '@/store/useTunerStore';
+import {
+  initMetronomeSounds,
+  playStrong,
+  playWeak,
+  disposeMetronomeSounds,
+} from '@/services/metronomeSound';
 
-// 板眼模式：每拍幾個眼
 const BEAT_PATTERNS = [
-  { label: '一板三眼', beats: 4, description: '慢板 / 4/4' },
-  { label: '一板一眼', beats: 2, description: '中板 / 2/4' },
-  { label: '流水板', beats: 1, description: '散板 / 1/4' },
+  { label: '一板三眼', beats: 4, description: '慢板 4/4' },
+  { label: '一板一眼', beats: 2, description: '中板 2/4' },
+  { label: '流水板',   beats: 1, description: '散板 1/4' },
 ];
 
 const MIN_BPM = 30;
-const MAX_BPM = 180;
+const MAX_BPM = 200;
 
 export default function MetronomeScreen() {
-  const { hapticEnabled, darkMode } = useTunerStore();
+  const { darkMode } = useTunerStore();
   const [bpm, setBpm] = useState(60);
   const [isPlaying, setIsPlaying] = useState(false);
   const [beatIndex, setBeatIndex] = useState(0);
   const [patternIndex, setPatternIndex] = useState(0);
+  const [soundReady, setSoundReady] = useState(false);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const currentBeatRef = useRef(0);
 
@@ -37,20 +41,21 @@ export default function MetronomeScreen() {
 
   const pattern = BEAT_PATTERNS[patternIndex];
 
-  const tick = useCallback(() => {
+  useEffect(() => {
+    initMetronomeSounds().then(() => setSoundReady(true));
+    return () => { disposeMetronomeSounds(); };
+  }, []);
+
+  const tick = useCallback(async () => {
     const beat = currentBeatRef.current;
     setBeatIndex(beat);
-
-    if (hapticEnabled) {
-      if (beat === 0) {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-      } else {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      }
+    if (beat === 0) {
+      await playStrong();
+    } else {
+      await playWeak();
     }
-
     currentBeatRef.current = (beat + 1) % pattern.beats;
-  }, [hapticEnabled, pattern.beats]);
+  }, [pattern.beats]);
 
   useEffect(() => {
     if (isPlaying) {
@@ -62,14 +67,11 @@ export default function MetronomeScreen() {
       setBeatIndex(0);
       currentBeatRef.current = 0;
     }
-    return () => {
-      if (intervalRef.current) clearInterval(intervalRef.current);
-    };
+    return () => { if (intervalRef.current) clearInterval(intervalRef.current); };
   }, [isPlaying, bpm, patternIndex]);
 
-  const adjustBpm = (delta: number) => {
+  const adjustBpm = (delta: number) =>
     setBpm((prev) => Math.max(MIN_BPM, Math.min(MAX_BPM, prev + delta)));
-  };
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: bg }]}>
@@ -85,10 +87,7 @@ export default function MetronomeScreen() {
               { borderColor },
               patternIndex === i && { backgroundColor: Colors.jade, borderColor: Colors.jade },
             ]}
-            onPress={() => {
-              setPatternIndex(i);
-              setIsPlaying(false);
-            }}
+            onPress={() => { setPatternIndex(i); setIsPlaying(false); }}
           >
             <Text style={[styles.patternLabel, { color: patternIndex === i ? '#fff' : textColor }]}>
               {p.label}
@@ -100,7 +99,7 @@ export default function MetronomeScreen() {
         ))}
       </View>
 
-      {/* 拍子視覺 */}
+      {/* 拍子指示燈 */}
       <View style={styles.beatsVisual}>
         {Array.from({ length: pattern.beats }).map((_, i) => (
           <View
@@ -117,7 +116,7 @@ export default function MetronomeScreen() {
         ))}
       </View>
 
-      {/* BPM 顯示 */}
+      {/* BPM */}
       <View style={styles.bpmSection}>
         <Text style={[styles.bpmNumber, { color: textColor }]}>{bpm}</Text>
         <Text style={[styles.bpmUnit, { color: Colors.textSecondary }]}>BPM</Text>
@@ -130,7 +129,6 @@ export default function MetronomeScreen() {
             key={delta}
             style={[styles.bpmBtn, { backgroundColor: surfaceColor, borderColor }]}
             onPress={() => adjustBpm(delta)}
-            activeOpacity={0.7}
           >
             <Text style={[styles.bpmBtnText, { color: textColor }]}>
               {delta > 0 ? `+${delta}` : delta}
@@ -141,11 +139,17 @@ export default function MetronomeScreen() {
 
       {/* 開始/停止 */}
       <TouchableOpacity
-        style={[styles.playBtn, { backgroundColor: isPlaying ? Colors.cinnabar : Colors.jade }]}
-        onPress={() => setIsPlaying((p) => !p)}
+        style={[
+          styles.playBtn,
+          { backgroundColor: isPlaying ? Colors.cinnabar : Colors.jade },
+          !soundReady && { opacity: 0.6 },
+        ]}
+        onPress={() => soundReady && setIsPlaying((p) => !p)}
         activeOpacity={0.85}
       >
-        <Text style={styles.playBtnText}>{isPlaying ? '停止' : '開始'}</Text>
+        <Text style={styles.playBtnText}>
+          {!soundReady ? '初始化…' : isPlaying ? '停止' : '開始'}
+        </Text>
       </TouchableOpacity>
 
       <Text style={[styles.note, { color: Colors.textSecondary }]}>
@@ -158,69 +162,33 @@ export default function MetronomeScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   pageTitle: {
-    fontSize: 22,
-    fontWeight: '700',
-    letterSpacing: 2,
-    paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 16,
+    fontSize: 22, fontWeight: '700', letterSpacing: 2,
+    paddingHorizontal: 20, paddingTop: 16, paddingBottom: 16,
   },
-  patternRow: {
-    flexDirection: 'row',
-    paddingHorizontal: 16,
-    gap: 8,
-    marginBottom: 32,
-  },
+  patternRow: { flexDirection: 'row', paddingHorizontal: 16, gap: 8, marginBottom: 32 },
   patternBtn: {
-    flex: 1,
-    borderWidth: 1,
-    borderRadius: 10,
-    padding: 10,
-    alignItems: 'center',
+    flex: 1, borderWidth: 1, borderRadius: 10, padding: 10, alignItems: 'center',
   },
   patternLabel: { fontSize: 13, fontWeight: '600', marginBottom: 2 },
   patternDesc: { fontSize: 10 },
 
   beatsVisual: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 16,
-    marginBottom: 40,
-    minHeight: 40,
+    flexDirection: 'row', justifyContent: 'center', gap: 16, marginBottom: 40, minHeight: 44,
   },
-  beatDot: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    borderWidth: 2,
-  },
+  beatDot: { width: 40, height: 40, borderRadius: 20, borderWidth: 2 },
 
   bpmSection: { alignItems: 'center', marginBottom: 24 },
-  bpmNumber: { fontSize: 80, fontWeight: '200', lineHeight: 90 },
+  bpmNumber: { fontSize: 88, fontWeight: '200', lineHeight: 96 },
   bpmUnit: { fontSize: 16 },
 
   bpmControls: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 10,
-    marginBottom: 40,
-    paddingHorizontal: 20,
+    flexDirection: 'row', justifyContent: 'center', gap: 10, marginBottom: 40, paddingHorizontal: 20,
   },
-  bpmBtn: {
-    flex: 1,
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
+  bpmBtn: { flex: 1, borderWidth: 1, borderRadius: 10, paddingVertical: 13, alignItems: 'center' },
   bpmBtnText: { fontSize: 16, fontWeight: '500' },
 
   playBtn: {
-    marginHorizontal: 20,
-    paddingVertical: 16,
-    borderRadius: 14,
-    alignItems: 'center',
-    marginBottom: 20,
+    marginHorizontal: 20, paddingVertical: 16, borderRadius: 14, alignItems: 'center', marginBottom: 20,
   },
   playBtnText: { color: '#fff', fontSize: 17, fontWeight: '700', letterSpacing: 1 },
 
