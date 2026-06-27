@@ -1,0 +1,23 @@
+{
+  "cli": {
+    "version": ">= 12.0.0"
+  },
+  "build": {
+    "production": {
+      "autoIncrement": true,
+      "ios": {
+        "resourceClass": "m-medium",
+        "buildConfiguration": "Release"
+      }
+    }
+  },
+  "submit": {
+    "production": {
+      "ios": {
+        "appleId": "wesley.chiou@gmail.com",
+        "ascAppId": "6784938834",
+        "appleTeamId": "9JWK9WATY2"
+      }
+    }
+  }
+}
