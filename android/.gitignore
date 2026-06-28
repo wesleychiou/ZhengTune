@@ -1,0 +1,12 @@
+node_modules/
+.expo/
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/assets/index.android.bundle
+**/.cxx/
+**/build/
+*.keystore
+!debug.keystore
+.DS_Store
+google-service-account.json
