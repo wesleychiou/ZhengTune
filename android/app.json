@@ -18,8 +18,10 @@
         "backgroundColor": "#FDFBF7"
       },
       "package": "com.zhengtune.app",
-      "versionCode": 1,
-      "permissions": ["android.permission.RECORD_AUDIO"]
+      "versionCode": 4,
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "plugins": [
       "expo-router",
@@ -28,7 +30,9 @@
         {
           "microphonePermission": "正音琴調需要使用麥克風來偵測琴弦音高，以提供精準的調音功能。"
         }
-      ]
+      ],
+      "expo-asset",
+      "expo-font"
     ],
     "experiments": {
       "typedRoutes": true
